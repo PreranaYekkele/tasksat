@@ -2,6 +2,8 @@
 
 Order a crop-health map of a field and pay for it safely on Solana.
 
+**Live demo:** https://preranayekkele.github.io/tasksat/ (draw a field, compute NDVI from real Sentinel-2 data in your browser, walk through the escrow)
+
 A customer draws their field in **QGIS**, a **Python** pipeline turns free **Sentinel-2** satellite data into an **NDVI** map of exactly that field, and a **Solana (Anchor)** program holds the payment in escrow until the map is delivered and verified with a SHA-256 fingerprint.
 
 <!-- After your first run: copy output/ndvi.png to docs/ndvi.png and uncomment the next line -->
@@ -25,10 +27,22 @@ draw field  ──►  field.geojson ──► find least-cloudy Sentinel-2 ─�
 
 Only fingerprints and a download link go on-chain. The GeoTIFF itself stays off-chain: storing files on a blockchain is expensive, and the fingerprint is enough to prove the customer got exactly the file the provider committed to.
 
+## Web demo
+
+`docs/` is a static page (no build step, no server) that GitHub Pages serves directly:
+
+- draw a field on a satellite basemap or upload a GeoJSON exported from QGIS
+- the browser searches Earth Search for the least cloudy Sentinel-2 L2A scene, reads only the red and near-infrared pixels inside the field from the cloud-optimised GeoTIFFs (HTTP range requests with geotiff.js), computes NDVI and draws it on the map
+- SHA-256 fingerprints of the field and of the NDVI raster are computed with the Web Crypto API
+- the escrow panel steps through the same instructions, checks and error messages as the Anchor program (simulated in the page; the real rules live in `program/` and its tests)
+
+Run it locally: `python3 -m http.server -d docs 8000`, then open http://localhost:8000.
+
 ## Repository layout
 
 | Path | What it is |
 | --- | --- |
+| `docs/` | Web demo: `index.html`, `ndvi.js` (STAC search, COG reads, NDVI), `escrow.js` (program simulation), `app.js` (map and UI). Libraries in `docs/vendor/`. |
 | `data/field.example.geojson` | Example field near Passau. Replace it with your own field exported from QGIS (`data/field.geojson`). |
 | `geo/ndvi_pipeline.py` | Field → Sentinel-2 search → clip → NDVI → GeoTIFF, PNG, `order.json` with SHA-256 fingerprints. |
 | `geo/tests/` | Offline tests with small fake rasters (no download needed). |

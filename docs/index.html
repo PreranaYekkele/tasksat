@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TaskSat: crop-health maps from Sentinel-2, paid through escrow</title>
+  <meta name="description" content="Draw a field, compute NDVI from real Sentinel-2 data in your browser, and walk through the Solana escrow that pays for it.">
+  <link rel="stylesheet" href="vendor/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <h1>TaskSat</h1>
+        <p>Draw a field, get its crop-health map from real Sentinel-2 data, and pay for it through an escrow.</p>
+      </div>
+    </div>
+    <a class="repo" href="https://github.com/PreranaYekkele/tasksat" target="_blank" rel="noopener">Source on GitHub</a>
+  </header>
+
+  <main class="layout">
+    <section class="map-wrap">
+      <div id="map" aria-label="Map"></div>
+
+      <div class="toolbar" role="toolbar" aria-label="Field tools">
+        <button id="btn-draw" class="tool primary">Draw field</button>
+        <button id="btn-finish" class="tool" hidden>Finish</button>
+        <button id="btn-undo" class="tool" hidden>Undo point</button>
+        <button id="btn-cancel" class="tool" hidden>Cancel</button>
+        <label class="tool file">Upload GeoJSON<input id="file" type="file" accept=".geojson,.json,application/geo+json"></label>
+        <button id="btn-example" class="tool">Example field</button>
+      </div>
+      <p id="draw-hint" class="hint" hidden>Click the corners of your field on the map. Press <b>Finish</b> when done (at least 3 points).</p>
+
+      <div class="overlay-ctl" id="overlay-ctl" hidden>
+        <span>NDVI layer</span>
+        <input id="opacity" type="range" min="0" max="1" step="0.05" value="0.85" aria-label="NDVI layer opacity">
+      </div>
+    </section>
+
+    <aside class="panel">
+      <!-- 1. Field -->
+      <section class="card" id="card-field">
+        <h2><span class="num">1</span> Field</h2>
+        <p id="field-empty" class="muted">Draw a field on the map, upload a GeoJSON exported from QGIS (EPSG:4326), or load the example.</p>
+        <dl id="field-info" class="kv" hidden>
+          <dt>Area</dt><dd id="f-area">-</dd>
+          <dt>Corners</dt><dd id="f-points">-</dd>
+          <dt>Centre</dt><dd id="f-centre">-</dd>
+          <dt>Fingerprint</dt><dd><code id="f-hash" class="hash">-</code></dd>
+        </dl>
+        <button id="btn-download" class="link" hidden>Download field.geojson</button>
+      </section>
+
+      <!-- 2. Satellite -->
+      <section class="card" id="card-sat">
+        <h2><span class="num">2</span> Satellite NDVI</h2>
+        <div class="row">
+          <label>From <input id="d-start" type="date" value="2026-06-01"></label>
+          <label>To <input id="d-end" type="date" value="2026-08-31"></label>
+        </div>
+        <label class="slider">Max cloud cover <b id="cloud-val">20%</b>
+          <input id="cloud" type="range" min="0" max="80" step="5" value="20">
+        </label>
+        <button id="btn-run" class="primary wide" disabled>Find scene and compute NDVI</button>
+        <ol id="log" class="log" aria-live="polite"></ol>
+
+        <div id="result" hidden>
+          <dl class="kv">
+            <dt>Scene</dt><dd id="r-scene">-</dd>
+            <dt>Date</dt><dd id="r-date">-</dd>
+            <dt>Cloud cover</dt><dd id="r-cloud">-</dd>
+            <dt>Pixels</dt><dd id="r-pixels">-</dd>
+            <dt>Mean NDVI</dt><dd><b id="r-mean">-</b> <span id="r-verdict" class="tag"></span></dd>
+            <dt>Range</dt><dd id="r-range">-</dd>
+            <dt>Fingerprint</dt><dd><code id="r-hash" class="hash">-</code></dd>
+          </dl>
+          <canvas id="hist" width="320" height="90" aria-label="NDVI histogram"></canvas>
+          <div class="legend"><span>-0.2</span><span class="bar"></span><span>0.9</span></div>
+          <p class="muted small">Green: dense, healthy vegetation. Yellow: sparse or ripening. Orange/red: bare soil, stubble, water or buildings.</p>
+        </div>
+      </section>
+
+      <!-- 3. Escrow -->
+      <section class="card" id="card-escrow">
+        <h2><span class="num">3</span> Escrow</h2>
+        <p class="muted small">A step-by-step simulation of the Solana program in <a href="https://github.com/PreranaYekkele/tasksat/blob/main/program/programs/field_order/src/lib.rs" target="_blank" rel="noopener">program/</a>. Same rules and error messages; on-chain they are enforced by the program and covered by its tests.</p>
+
+        <div class="wallets">
+          <div class="wallet"><span>Customer</span><b id="w-customer">1.0000</b></div>
+          <div class="wallet escrow"><span>Order account</span><b id="w-order">0.0000</b></div>
+          <div class="wallet"><span>Provider</span><b id="w-provider">0.2000</b></div>
+        </div>
+
+        <div class="status-line">Status <span id="o-status" class="tag">No order</span> <span class="clock">Clock: day <b id="o-day">0</b></span></div>
+
+        <div class="actions">
+          <button data-ix="place_order" class="primary">Place order (0.05 SOL)</button>
+          <button data-ix="deliver">Deliver NDVI map</button>
+          <button data-ix="verify">Verify fingerprint</button>
+          <button data-ix="accept">Accept</button>
+          <button data-ix="claim">Claim</button>
+          <button data-ix="refund">Refund</button>
+          <button data-ix="skip" class="ghost">Skip 1 day</button>
+          <button data-ix="reset" class="ghost">Reset</button>
+        </div>
+
+        <dl class="kv order" id="order-view" hidden>
+          <dt>field_hash</dt><dd><code id="o-field" class="hash">-</code></dd>
+          <dt>price</dt><dd id="o-price">-</dd>
+          <dt>deadline</dt><dd id="o-deadline">-</dd>
+          <dt>result_hash</dt><dd><code id="o-result" class="hash">-</code></dd>
+          <dt>result_uri</dt><dd id="o-uri">-</dd>
+        </dl>
+        <ol id="tx" class="log tx"></ol>
+      </section>
+
+      <footer class="foot small muted">
+        Imagery: Copernicus Sentinel-2 Level-2A via <a href="https://earth-search.aws.element84.com/v1" target="_blank" rel="noopener">Earth Search</a> (AWS Open Data). Basemap: Esri World Imagery.
+        Everything runs in your browser; only the pixels inside your field are downloaded.
+      </footer>
+    </aside>
+  </main>
+
+  <script src="vendor/leaflet.js"></script>
+  <script src="vendor/proj4.js"></script>
+  <script src="vendor/geotiff.js"></script>
+  <script src="ndvi.js"></script>
+  <script src="escrow.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
